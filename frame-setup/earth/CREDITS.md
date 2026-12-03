@@ -1,0 +1,2 @@
+Earth textures: Solar System Scope (https://www.solarsystemscope.com/textures/), CC BY 4.0,
+based on NASA Blue Marble / Black Marble imagery. Scaled to 4096×2048 for the frame.

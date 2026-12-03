@@ -1,0 +1,31 @@
+<!doctype html><html><head><meta name="viewport" content="width=1280,user-scalable=no">
+<style>
+html,body{margin:0;width:1280px;height:800px;overflow:hidden;background:#0b0d12;font-family:sans-serif;color:#f2f2f5}
+.ph{position:absolute;left:0;top:0;width:1280px;height:800px;will-change:transform,opacity}
+#p1{background:linear-gradient(135deg,#1d2b64,#7a3b69 60%,#f8cdda)}
+#p2{background:linear-gradient(200deg,#0f3443,#34e89e 70%,#e0f7ef);opacity:0}
+.kb{animation:kb 6s ease-in-out infinite alternate}
+@keyframes kb{from{transform:scale(1)}to{transform:scale(1.08)}}
+.fade{animation:fade 6s ease-in-out infinite}
+@keyframes fade{0%,40%{opacity:0}50%,90%{opacity:1}100%{opacity:0}}
+#clock{position:absolute;left:64px;top:56px;font-size:150px;font-weight:200;letter-spacing:-4px}
+.card{position:absolute;left:64px;width:520px;height:72px;border-radius:16px;background:rgba(255,255,255,.14);
+ will-change:transform,opacity;animation:card 2.4s cubic-bezier(.2,.8,.2,1) infinite}
+@keyframes card{0%{transform:translateY(24px);opacity:0}25%,75%{transform:translateY(0);opacity:1}100%{transform:translateY(-12px);opacity:0}}
+</style></head><body>
+<div id="p1" class="ph kb"></div><div id="p2" class="ph fade"></div>
+<div id="clock">10:42</div>
+<div class="card" style="top:300px;animation-delay:0s"></div>
+<div class="card" style="top:388px;animation-delay:.12s"></div>
+<div class="card" style="top:476px;animation-delay:.24s"></div>
+<div class="card" style="top:564px;animation-delay:.36s"></div>
+<div class="card" style="top:652px;animation-delay:.48s"></div>
+<script>
+var d=[],last=0,start=0;
+function f(t){ if(!start){start=t;} if(last && t-start>2000) d.push(t-last); last=t;
+ if(t-start<12000) requestAnimationFrame(f); else done(); }
+function done(){ var n=d.length,s=0,j=0,w=0; for(var i=0;i<n;i++){s+=d[i]; if(d[i]>20)j++; if(d[i]>w)w=d[i];}
+ document.title="RESULT fps="+(1000*n/s).toFixed(1)+" jank%="+(100*j/n).toFixed(1)+" worst="+w.toFixed(0)+"ms frames="+n; }
+requestAnimationFrame(f);
+setInterval(function(){var x=new Date();document.getElementById('clock').textContent=x.getHours()+':'+('0'+x.getMinutes()).slice(-2)+':'+('0'+x.getSeconds()).slice(-2)},1000);
+</script></body></html>
