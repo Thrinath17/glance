@@ -63,6 +63,15 @@ public class Pager extends FrameLayout {
      *  gets a black background (the Earth is hidden anyway), so its layer is opaque and cheap. */
     public void setLayerPaint(android.graphics.Paint p) { layerPaint = p; for (View v : pages) applyLayer(v); }
 
+    /** While something slides over a still page (Control Center), the transparent Home page is drawn from a
+     *  GPU layer, so each frame is one texture instead of its whole view tree. Off again when the motion ends. */
+    public void holdLayer(boolean hold) {
+        View v = index < pages.size() ? pages.get(index) : null;
+        if (v == null || !transparent.contains(v) || layerPaint != null) return;
+        if (hold) { if (v.getLayerType() != LAYER_TYPE_HARDWARE) { v.setLayerType(LAYER_TYPE_HARDWARE, null); v.buildLayer(); } }
+        else v.setLayerType(LAYER_TYPE_NONE, null);
+    }
+
     @Override protected void onLayout(boolean changed, int l, int t, int r, int b) { super.onLayout(changed, l, t, r, b); if (changed) { offset = index * w(); place(); } }
 
     private void place() {

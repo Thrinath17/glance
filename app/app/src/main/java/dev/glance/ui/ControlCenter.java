@@ -31,6 +31,8 @@ public class ControlCenter extends FrameLayout {
         void music(String cmd); void openMusic();
         void loadArt(String url, ImageView into);
         void controlCenterShown(boolean shown);
+        /** The panel starts or stops moving (lets the activity cache the page underneath as one texture). */
+        void controlCenterMoving(boolean moving);
     }
     static final int BLUE = 0xFF0A84FF, SUB = 0xD9FFFFFF;
     static final int P = 20, G = 12, ROW = 104, LEFT = 280, ROUND = 104, RIGHT = ROUND * 2 + G, FULL = LEFT + G + RIGHT, SLIDER = 96;
@@ -54,7 +56,7 @@ public class ControlCenter extends FrameLayout {
     public ControlCenter(Context c, Host h) {
         super(c);
         host = h;
-        scrim = new View(c); scrim.setBackgroundColor(0x99000000); addView(scrim, new LayoutParams(-1, -1));
+        scrim = new View(c) { @Override public boolean hasOverlappingRendering() { return false; } }; scrim.setBackgroundColor(0xB3000000); addView(scrim, new LayoutParams(-1, -1));
         panel = new FrameLayout(c);
         addView(panel, new LayoutParams(FULL + 2 * P, -2, Gravity.TOP | Gravity.RIGHT));
         int y = P;
@@ -85,19 +87,20 @@ public class ControlCenter extends FrameLayout {
         Motion.pressable(off, () -> { close(); postDelayed(host::screenOff, Theme.T_BASE); });
         y += ROW + G;
 
-        clock = new Pill(c, "clock", "Clock at night"); panel.addView(clock, at(FULL, ROW, P, y));
+        clock = new Pill(c, "clock", "Night clock"); panel.addView(clock, at(FULL, ROW, P, y));
         Motion.pressable(clock, () -> { host.setClockMode(!host.clockMode()); refresh(); });
-        // Hours: [−] 11:00 PM [+]  to  [−] 6:00 AM [+]   (30-minute steps)
+        // Title on top, hours underneath: [−] 11:00 PM [+]  –  [−] 6:00 AM [+]   (30-minute steps)
+        ((LayoutParams) clock.title.getLayoutParams()).topMargin = 14; clock.sub.setVisibility(GONE);
         LinearLayout hours = UI.row(c); hours.setGravity(Gravity.CENTER_VERTICAL);
         fromT = time(c); toT = time(c);
-        hours.addView(step(c, "minus", () -> host.setClockStart(wrap(host.clockStart() - 30))), UI.lp(40, 40));
-        hours.addView(fromT, UI.lp(92, -2));
-        hours.addView(step(c, "plus", () -> host.setClockStart(wrap(host.clockStart() + 30))), UI.lp(40, 40));
-        TextView to = UI.text(c, 14, Theme.medium(), SUB); to.setText("to"); to.setGravity(Gravity.CENTER); hours.addView(to, UI.lp(30, -2));
-        hours.addView(step(c, "minus", () -> host.setClockEnd(wrap(host.clockEnd() - 30))), UI.lp(40, 40));
-        hours.addView(toT, UI.lp(92, -2));
-        hours.addView(step(c, "plus", () -> host.setClockEnd(wrap(host.clockEnd() + 30))), UI.lp(40, 40));
-        clock.addView(hours, at(-2, 44, FULL - 18 - 374, (ROW - 44) / 2));
+        hours.addView(step(c, "minus", () -> host.setClockStart(wrap(host.clockStart() - 30))), UI.lp(36, 36));
+        hours.addView(fromT, UI.lp(86, -2));
+        hours.addView(step(c, "plus", () -> host.setClockStart(wrap(host.clockStart() + 30))), UI.lp(36, 36));
+        TextView to = UI.text(c, 16, Theme.medium(), SUB); to.setText("–"); to.setGravity(Gravity.CENTER); hours.addView(to, UI.lp(28, -2));
+        hours.addView(step(c, "minus", () -> host.setClockEnd(wrap(host.clockEnd() - 30))), UI.lp(36, 36));
+        hours.addView(toT, UI.lp(86, -2));
+        hours.addView(step(c, "plus", () -> host.setClockEnd(wrap(host.clockEnd() + 30))), UI.lp(36, 36));
+        clock.addView(hours, at(-2, 40, 92, 48));
         y += ROW + G;
 
         bright = new HSlider(c, "Display", "sunsmall", "sun", 0xFFFFD60A, (v, done) -> { host.setBrightness(v, done); if (done) refresh(); });
@@ -127,7 +130,7 @@ public class ControlCenter extends FrameLayout {
     public void refresh() {
         String ssid = host.wifiName();
         wifi.set(ssid != null, ssid != null ? ssid : "Not connected");
-        boolean ab = host.autoBrightness(); auto.set(ab, ab ? "On · follows the time of day" : "Off · your level");
+        boolean ab = host.autoBrightness(); auto.set(ab, ab ? "On · follows the day" : "Off · your level");
         boolean ss = host.slideshow(); slides.set(ss, ss ? "On · after 5 min idle" : "Off");
         boolean cm = host.clockMode(); clock.set(cm, cm ? "On" : "Off");
         fromT.setText(hm(host.clockStart())); toT.setText(hm(host.clockEnd()));
@@ -157,23 +160,36 @@ public class ControlCenter extends FrameLayout {
         anim.setDuration((long) (Theme.T_BASE * Math.max(.45f, Math.abs(to - openFrac))));
         anim.setInterpolator(Theme.EASE);
         anim.addUpdateListener(a -> setFrac((float) a.getAnimatedValue()));
-        if (to <= 0) anim.addListener(new android.animation.AnimatorListenerAdapter() {
+        host.controlCenterMoving(true);
+        anim.addListener(new android.animation.AnimatorListenerAdapter() {
             boolean cancelled;
             @Override public void onAnimationCancel(android.animation.Animator x) { cancelled = true; }
-            @Override public void onAnimationEnd(android.animation.Animator x) { if (!cancelled) setVisibility(GONE); }
+            @Override public void onAnimationEnd(android.animation.Animator x) {
+                if (cancelled) return;
+                if (to <= 0) setVisibility(GONE);
+                host.controlCenterMoving(false);
+            }
         });
         anim.start();
         boolean nowOpen = to > 0;
         if (nowOpen != open) { open = nowOpen; host.controlCenterShown(open); }
     }
-    private void show() { if (getVisibility() != VISIBLE) { refresh(); setVisibility(VISIBLE); setFrac(0); } }
+    private void show() {
+        if (getVisibility() == VISIBLE) return;
+        refresh(); setVisibility(VISIBLE); setFrac(0);
+        // Draw the panel into its GPU layer once, right after layout and before the first frame: while it starts
+        // off-screen the layer isn't built, and the slide-in would re-render every tile each frame (~30 fps).
+        getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() { getViewTreeObserver().removeOnPreDrawListener(this); panel.buildLayer(); return true; }
+        });
+    }
     public void openNow() { show(); animateTo(1); }
     public void close() { if (isOpen()) animateTo(0); }
 
     /** Drag that started in the top-right hot zone (routed here by the activity). */
     public void dragFromEdge(MotionEvent e) {
         switch (e.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN: if (anim != null) anim.cancel(); dragging = true; show(); downY = e.getRawY(); startFrac = openFrac; vt = VelocityTracker.obtain(); vt.addMovement(e); break;
+            case MotionEvent.ACTION_DOWN: if (anim != null) anim.cancel(); dragging = true; show(); host.controlCenterMoving(true); downY = e.getRawY(); startFrac = openFrac; vt = VelocityTracker.obtain(); vt.addMovement(e); break;
             case MotionEvent.ACTION_MOVE: if (vt != null) vt.addMovement(e); setFrac(startFrac + (e.getRawY() - downY) / panelH); break;
             case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL:
                 dragging = false; float v = 0;
@@ -209,7 +225,7 @@ public class ControlCenter extends FrameLayout {
         Glass(Context c, float radius) { super(c); this.radius = radius; setWillNotDraw(false); rim.setStyle(Paint.Style.STROKE); rim.setStrokeWidth(1.5f); }
         @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
             super.onSizeChanged(w, h, ow, oh);
-            fill.setShader(new LinearGradient(0, 0, 0, h, 0xA64A4A4E, 0xA6303033, Shader.TileMode.CLAMP));
+            fill.setShader(new LinearGradient(0, 0, 0, h, 0xF0333336, 0xF0242426, Shader.TileMode.CLAMP));
             rim.setShader(new LinearGradient(0, 0, 0, h, 0x80FFFFFF, 0x26FFFFFF, Shader.TileMode.CLAMP));
         }
         @Override protected void onDraw(Canvas c) {

@@ -279,8 +279,9 @@ public class MainActivity extends Activity implements FeedClient.Listener, Cards
         public void music(String cmd) { MainActivity.this.music(cmd); }
         public void openMusic() { pager.go(MUSIC, true); }
         public void loadArt(String url, android.widget.ImageView into) { images.load(url, 144, 144, into::setImageBitmap); }
+        public void controlCenterMoving(boolean moving) { pager.holdLayer(moving); }
         public void controlCenterShown(boolean shown) {
-            android.util.Log.i("Glance", "cc: shown " + shown + " " + android.util.Log.getStackTraceString(new Throwable()).split("\n")[3]); ccHint.animate().alpha(shown ? 0f : 1f).setDuration(Theme.T_FAST).start(); }
+            ccHint.animate().alpha(shown ? 0f : 1f).setDuration(Theme.T_FAST).start(); }
     };
 
     /** Night clock (11 PM–6 AM by default): only the time. A touch shows the pages for 30 s. */
