@@ -94,7 +94,10 @@ export const glanceCommand = onRequest(OPTS, (req, res) => send(res, async () =>
     const s = sp(); const t = await s.accessToken(db);
     if (!t) throw new HttpError(409, 'spotify not connected');
     try { await s.controlSmart(t, b.cmd || {}, b.cmd && b.cmd.deviceId); await db.set('spotifyNotice', {}); }
-    catch (e) { if (!e.notice) throw e; await db.set('spotifyNotice', { text: e.notice, at: Date.now() }); }
+    catch (e) {
+      logger.warn('spotify command failed', e.status, e.body || e.message);
+      await db.set('spotifyNotice', { text: e.notice || (e.status === 401 ? 'Spotify sign-in expired' : "Spotify didn't respond. Try again"), at: Date.now() });
+    }
     return { ok: true };
   }
   if (b.type === 'arrived') { await db.merge('store', { arrivedDate: local(new Date(), HOME.timeZone).date }); return { ok: true }; }

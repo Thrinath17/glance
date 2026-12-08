@@ -92,6 +92,7 @@ public class MainActivity extends Activity implements FeedClient.Listener, Cards
             }
         });
         bedroom = new Bedroom(this, this);
+        applyRotationLock();
         bedroom.setManual(prefs.get("autoBright", "1").equals("1") ? -1 : Float.parseFloat(prefs.get("bright", ".6")));
         voice = new Voice(this);
         new Knock(this, () -> ui.post(this::onKnock));
@@ -140,6 +141,7 @@ public class MainActivity extends Activity implements FeedClient.Listener, Cards
                 : "land".equals(o) ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
                 : "rland".equals(o) ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
                 : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR);
+        if (i.hasExtra("ssid")) { forcedSsid = i.getStringExtra("ssid"); if ("auto".equals(forcedSsid)) forcedSsid = null; }
         String ck = i.getStringExtra("clock");   // test hook: on|off|auto
         if (ck != null) { forcedClock = "on".equals(ck) ? Boolean.TRUE : "off".equals(ck) ? Boolean.FALSE : null; clockPeekUntil = 0; updateClockFace(); }
         if ("open".equals(i.getStringExtra("cc"))) ui.postDelayed(() -> { lastTouch = System.currentTimeMillis(); cc.openNow(); }, 300);
@@ -245,17 +247,6 @@ public class MainActivity extends Activity implements FeedClient.Listener, Cards
     }
     private String fmt(int m) { return String.format(Locale.US, "%02d:%02d", m / 60, m % 60); }
     private final ControlCenter.Host ccHost = new ControlCenter.Host() {
-        public boolean nightOn() { return Theme.red; }
-        public void setNight(boolean on) {
-            android.util.Log.i("Glance", "cc: night " + on);
-            prefs.put("nightOverride", on ? "1" : "0"); prefs.put("nightOverrideUntil", String.valueOf(nextBoundary()));
-            forcedRed = null; updateNightMode(nowMinute());
-        }
-        public boolean nightAuto() { return MainActivity.this.nightAuto(); }
-        public void setNightAuto(boolean on) { prefs.put("nightAuto", on ? "1" : "0"); prefs.put("nightOverride", ""); updateNightMode(nowMinute()); }
-        public int nightStart() { return MainActivity.this.nightStart(); }
-        public void setNightStart(int m) { prefs.put("nightStart", fmt(m)); prefs.put("nightOverride", ""); updateNightMode(nowMinute()); }
-        public int nightEnd() { return MainActivity.this.nightEnd(); }
         public float brightness() { return bedroom.level(); }
         public void setBrightness(float v, boolean done) { bedroom.setManual(v); bedroom.update(); if (done) { prefs.put("bright", String.valueOf(v)); prefs.put("autoBright", "0"); } }
         public boolean autoBrightness() { return "1".equals(prefs.get("autoBright", "1")); }
@@ -271,6 +262,23 @@ public class MainActivity extends Activity implements FeedClient.Listener, Cards
         public void setSlideshow(boolean on) { prefs.put("slideshow", on ? "1" : "0"); if (!on && photosOn) setPhotos(false); }
         public int clockStart() { return mins(prefs.get("clockStart", "23:00")); }
         public int clockEnd() { return mins(prefs.get("clockEnd", "06:00")); }
+        public void setClockStart(int m) { prefs.put("clockStart", fmt(m)); updateClockFace(); }
+        public void setClockEnd(int m) { prefs.put("clockEnd", fmt(m)); updateClockFace(); }
+        public boolean rotationLocked() { return "1".equals(prefs.get("rotLock", "0")); }
+        public void setRotationLocked(boolean on) { prefs.put("rotLock", on ? "1" : "0"); applyRotationLock(); }
+        public void screenOff() { bedroom.sleepNow(); }
+        public String wifiName() {
+            if (forcedSsid != null) return forcedSsid;   // screenshots: don't show the real network name
+            try {
+                android.net.wifi.WifiInfo w = ((android.net.wifi.WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE)).getConnectionInfo();
+                String s = w == null ? null : w.getSSID();
+                if (s == null || s.contains("unknown") || w.getNetworkId() == -1) return null;
+                return s.replace("\"", "");
+            } catch (Exception e) { return null; }
+        }
+        public void music(String cmd) { MainActivity.this.music(cmd); }
+        public void openMusic() { pager.go(MUSIC, true); }
+        public void loadArt(String url, android.widget.ImageView into) { images.load(url, 144, 144, into::setImageBitmap); }
         public void controlCenterShown(boolean shown) {
             android.util.Log.i("Glance", "cc: shown " + shown + " " + android.util.Log.getStackTraceString(new Throwable()).split("\n")[3]); ccHint.animate().alpha(shown ? 0f : 1f).setDuration(Theme.T_FAST).start(); }
     };
@@ -284,12 +292,24 @@ public class MainActivity extends Activity implements FeedClient.Listener, Cards
         return in && System.currentTimeMillis() > clockPeekUntil;
     }
     private Boolean forcedClock = null;
+    private String forcedSsid = null;   // debug: --es ssid Name
     private boolean slideshowOn() { return !"0".equals(prefs.get("slideshow", "1")); }
     /** Daytime slideshow window = the hours outside the night clock (default 6:00 AM – 11:00 PM). */
     private boolean slideshowWindow() {
         if (!slideshowOn() || clockFace.getVisibility() == View.VISIBLE) return false;
         int m = nowMinute(), s = ccHost.clockEnd(), e = ccHost.clockStart();
         return s < e ? (m >= s && m < e) : (m >= s || m < e);
+    }
+    /** Rotation lock: keep the current orientation (all four directions otherwise). */
+    private void applyRotationLock() {
+        if (!"1".equals(prefs.get("rotLock", "0"))) { setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR); return; }
+        int r = getWindowManager().getDefaultDisplay().getRotation();
+        boolean land = getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        int o;
+        // this panel is natively portrait (rotation 0 = portrait); map the current rotation to a fixed orientation
+        if (land) o = (r == android.view.Surface.ROTATION_90 || r == android.view.Surface.ROTATION_0) ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE;
+        else o = (r == android.view.Surface.ROTATION_0 || r == android.view.Surface.ROTATION_90) ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT;
+        setRequestedOrientation(o);
     }
     private void updateClockFace() {
         boolean on = clockWanted() && !cc.isOpen();
@@ -331,6 +351,7 @@ public class MainActivity extends Activity implements FeedClient.Listener, Cards
         if (cfg != null) { bedroom.setWake(cfg.optString("wake", "07:00")); if (cfg.has("lat")) ambient.setHome(cfg.optDouble("lat"), cfg.optDouble("lon")); }
         setPhase(forcedPhase != null ? forcedPhase : f.optString("phase", "day"));
         home.bind(f, phase, accent);
+        cc.setMusic(f.optJSONObject("music"));
         for (Page p : pages) p.update(f);
         photos.setPhotos(f.optJSONArray("photos"));
         prefetchPhotos(f.optJSONArray("photos"));

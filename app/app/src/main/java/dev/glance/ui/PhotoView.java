@@ -8,9 +8,26 @@ import dev.glance.data.Images;
 import org.json.JSONArray;
 import java.util.*;
 
-/** Idle photo mode: slow Ken Burns with 1.6 s crossfades, a small clock chip in the corner. */
+/**
+ * Idle slideshow. Every photo is shown whole (fit, never cropped or zoomed), whatever its shape;
+ * the space around it is filled with a soft, dimmed blur of the same photo that drifts slowly
+ * (the Apple Photos look). 1.6 s crossfades, a new photo every 12 s, a small clock in the corner.
+ */
 public class PhotoView extends FrameLayout {
-    private final ImageView a, b; private ImageView front;
+    /** One photo: blurred fill behind, the real photo fitted on top. */
+    static class Slide extends FrameLayout {
+        final ImageView fill, photo;
+        Slide(Context c) {
+            super(c);
+            setBackgroundColor(0xFF000000);
+            fill = new ImageView(c); fill.setScaleType(ImageView.ScaleType.CENTER_CROP); fill.setAlpha(.55f);
+            photo = new ImageView(c); photo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            addView(fill, new LayoutParams(-1, -1)); addView(photo, new LayoutParams(-1, -1));
+            fill.setLayerType(LAYER_TYPE_HARDWARE, null);    // its slow drift only moves a texture
+        }
+        void set(Bitmap b) { photo.setImageBitmap(b); fill.setImageBitmap(Images.soft(b)); }
+    }
+    private final Slide a, b; private Slide front;
     private final TextView chip; private final Images images;
     private final List<String> urls = new ArrayList<>(); private int idx; private boolean running;
     private final Random rnd = new Random();
@@ -18,7 +35,7 @@ public class PhotoView extends FrameLayout {
     public PhotoView(Context c, Images images) {
         super(c); this.images = images;
         setBackgroundColor(Theme.BG);
-        a = layer(c); b = layer(c); front = a;
+        a = new Slide(c); b = new Slide(c); front = a;
         addView(b, new LayoutParams(-1, -1)); addView(a, new LayoutParams(-1, -1));
         android.view.View shade = new android.view.View(c);
         shade.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0x99000000, 0x00000000}));
@@ -27,35 +44,36 @@ public class PhotoView extends FrameLayout {
         LayoutParams lp = new LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.LEFT); lp.leftMargin = Theme.MARGIN; lp.bottomMargin = 44; addView(chip, lp);
         setVisibility(GONE);
     }
-    private ImageView layer(Context c) { ImageView v = new ImageView(c); v.setScaleType(ImageView.ScaleType.CENTER_CROP); v.setLayerType(LAYER_TYPE_HARDWARE, null); return v; }
 
     public boolean hasPhotos() { return !urls.isEmpty(); }
     public void setPhotos(JSONArray p) {
-        urls.clear();
-        for (int i = 0; p != null && i < p.length(); i++) urls.add(p.optJSONObject(i).optString("url"));
+        List<String> n = new ArrayList<>();
+        for (int i = 0; p != null && i < p.length(); i++) n.add(p.optJSONObject(i).optString("url"));
+        if (new HashSet<>(n).equals(new HashSet<>(urls))) return;   // same set: keep the current shuffle
+        urls.clear(); urls.addAll(n);
         Collections.shuffle(urls, rnd);
     }
     public void tick() { Calendar c = Calendar.getInstance(); chip.setText(UI.clock12(c) + "  " + UI.ampm(c)); }
 
     public void start() { if (running || urls.isEmpty()) return; running = true; tick(); next(); }
-    public void stop() { running = false; removeCallbacks(advance); a.animate().cancel(); b.animate().cancel(); }
+    public void stop() { running = false; removeCallbacks(advance); a.animate().cancel(); b.animate().cancel(); a.fill.animate().cancel(); b.fill.animate().cancel(); }
     private final Runnable advance = this::next;
     private void next() {
         if (!running || urls.isEmpty()) return;
         String u = urls.get(idx++ % urls.size());
-        images.load(u, 1280, 800, bmp -> {
+        int w = Math.max(getWidth(), 800), h = Math.max(getHeight(), 800);
+        images.load(u, w, h, bmp -> {
             if (!running) return;
             if (bmp == null) { postDelayed(advance, 1000); return; }
-            final ImageView in = front == a ? b : a, out = front;
-            in.setImageBitmap(bmp); in.bringToFront(); chip.bringToFront();
+            final Slide in = front == a ? b : a;
+            in.set(bmp); in.bringToFront(); chip.bringToFront();
             in.setAlpha(0f);
-            float s0 = 1.0f + rnd.nextFloat() * .04f, s1 = 1.10f + rnd.nextFloat() * .05f;
-            float dx = (rnd.nextFloat() - .5f) * 60, dy = (rnd.nextFloat() - .5f) * 40;
-            in.setScaleX(s0); in.setScaleY(s0); in.setTranslationX(-dx / 2); in.setTranslationY(-dy / 2);
-            android.animation.ObjectAnimator fade = android.animation.ObjectAnimator.ofFloat(in, "alpha", 0f, 1f);
-            fade.setDuration(1600); fade.setInterpolator(Theme.EASE_INOUT); fade.start();
-            in.animate().scaleX(s1).scaleY(s1).translationX(dx / 2).translationY(dy / 2).setDuration(14000).setInterpolator(new android.view.animation.LinearInterpolator()).start();
-            out.animate().cancel();
+            in.animate().alpha(1f).setDuration(1600).setInterpolator(Theme.EASE_INOUT).withLayer().start();
+            // Only the blurred fill drifts; the photo itself stays whole and still.
+            float s1 = 1.12f + rnd.nextFloat() * .06f;
+            in.fill.setScaleX(1.05f); in.fill.setScaleY(1.05f);
+            in.fill.animate().scaleX(s1).scaleY(s1).setDuration(14000).setInterpolator(new android.view.animation.LinearInterpolator()).start();
+            front = in;
             postDelayed(advance, 12000);
         });
     }

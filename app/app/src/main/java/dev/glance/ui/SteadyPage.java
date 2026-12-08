@@ -38,7 +38,7 @@ public class SteadyPage extends Page {
         LinearLayout st = card(c); st.setGravity(Gravity.CENTER); st.setPadding(24, 24, 24, 24);
         LinearLayout sr = UI.row(c); sr.setGravity(Gravity.CENTER);
         sr.addView(new IconView(c, "flame", 34).color(ACCENT), UI.lp(40, 40));
-        streakNum = UI.text(c, 64, Theme.light(), TEXT); sr.addView(streakNum, UI.lpl(-2, -2, 8));
+        streakNum = UI.text(c, 64, Theme.light(), TEXT); streakNum.setIncludeFontPadding(false); sr.addView(streakNum, UI.lpl(-2, -2, 10));
         st.addView(sr);
         streakLabel = UI.text(c, 18, Theme.regular(), MUTED); streakLabel.setGravity(Gravity.CENTER); st.addView(streakLabel, UI.lp(-2, -2, 4));
         root.addView(st, UI.at(400, 186, 1280 - 64 - 400, 116)); streakCard = st;

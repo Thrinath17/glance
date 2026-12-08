@@ -179,3 +179,11 @@ test('calendar events from the phone are stored', async () => {
   const r = await handleIngest({ type: 'events', items: JSON.stringify([{ title: 'Toastmasters', start: '2026-12-03T18:30:00-06:00', end: '2026-12-03T20:00:00-06:00', calendar: 'Home' }]) }, { db });
   assert.equal(r.count, 1); assert.equal(mem.store.events[0].start, '2026-12-04T00:30:00.000Z');
 });
+
+import { sp as spotifyRequest } from '../lib/spotify-pkce.js';
+test('Spotify player replies that are plain text count as success', async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => new Response('fxo5G6nW2gJ', { status: 200 });
+  try { assert.deepEqual(await spotifyRequest('t', '/me/player/play', { method: 'PUT' }), { text: 'fxo5G6nW2gJ' }); }
+  finally { globalThis.fetch = real; }
+});

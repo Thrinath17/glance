@@ -238,7 +238,7 @@ public class HomeView extends FrameLayout {
     /** Lock-screen platter: Now Playing when Spotify is playing, otherwise today's steady. workout and the gym nudge. */
     static class Platter extends Widget {
         boolean music;
-        final Cards.Rounded art; final IconView tile; final TextView title, sub; final IconView play; final TextView streak; final IconView flame;
+        final Cards.Rounded art; final IconView tile; final TextView title, sub; final IconView play; final TextView streak; final IconView flame; final LinearLayout streakRow;
         String artUrl = "";
         Platter(Context c) {
             super(c);
@@ -248,8 +248,12 @@ public class HomeView extends FrameLayout {
             title = t(c, 24, Theme.semibold(), Theme.TEXT);
             sub = t(c, 17, Theme.medium(), Theme.TEXT_2);
             play = new IconView(c, "pause", 30);
-            streak = t(c, 30, Theme.semibold(), Theme.TEXT); streak.setGravity(Gravity.RIGHT);
+            // Number and flame share one row, centred on each other (no font padding, so the digits sit on the icon's centre line).
+            streak = t(c, 30, Theme.semibold(), Theme.TEXT); streak.setIncludeFontPadding(false); streak.setGravity(Gravity.CENTER_VERTICAL);
             flame = new IconView(c, "flame", 26).color(0xFFFF9F0A);
+            streakRow = UI.row(c); streakRow.setGravity(Gravity.CENTER_VERTICAL | Gravity.RIGHT);
+            streakRow.addView(streak, new LinearLayout.LayoutParams(-2, -2));
+            LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(30, 30); fl.leftMargin = 6; streakRow.addView(flame, fl);
             Motion.pressable(play, () -> { boolean p = play.icon().equals("pause"); play.setIcon(p ? "play" : "pause"); });
         }
         @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
@@ -259,14 +263,14 @@ public class HomeView extends FrameLayout {
                 at(this, art, 0, 0, ih, ih); at(this, tile, 0, 0, ih, ih);
                 at(this, title, ih + 20, ih / 2 - 34, iw - ih - 20 - 90, -2); at(this, sub, ih + 20, ih / 2 + 6, iw - ih - 20 - 90, -2);
                 at(this, play, iw - 64, ih / 2 - 32, 64, 64);
-                at(this, streak, iw - 120, ih / 2 - 30, 84, -2); at(this, flame, iw - 32, ih / 2 - 17, 32, 32);
+                at(this, streakRow, iw - 140, 0, 140, ih);
             });
         }
         void bind(JSONObject f, dev.glance.data.Images images, long now) {
             JSONObject m = f.optJSONObject("music");
             music = m != null && m.optBoolean("connected") && m.optBoolean("isPlaying") && m.optString("track", "").length() > 0;
             art.setVisibility(music ? VISIBLE : GONE); play.setVisibility(music ? VISIBLE : GONE);
-            tile.setVisibility(music ? GONE : VISIBLE); streak.setVisibility(music ? GONE : VISIBLE); flame.setVisibility(music ? GONE : VISIBLE);
+            tile.setVisibility(music ? GONE : VISIBLE); streakRow.setVisibility(music ? GONE : VISIBLE);
             if (music) {
                 title.setText(m.optString("track")); sub.setText(m.optString("artist"));
                 play.setIcon("pause");

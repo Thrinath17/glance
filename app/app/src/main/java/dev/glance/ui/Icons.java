@@ -19,6 +19,16 @@ public final class Icons {
         P.setStyle(Paint.Style.STROKE); P.setStrokeWidth(1.8f); P.setStrokeCap(Paint.Cap.ROUND); P.setStrokeJoin(Paint.Join.ROUND);
         PATH.reset();
         switch (name) {
+            case "sunsmall":
+                cv.drawCircle(12, 12, 3.5f, P);
+                for (int i = 0; i < 8; i++) { double a = i * Math.PI / 4; cv.drawLine((float) (12 + Math.cos(a) * 6), (float) (12 + Math.sin(a) * 6), (float) (12 + Math.cos(a) * 7.5), (float) (12 + Math.sin(a) * 7.5), P); }
+                break;
+            case "rotlock":   // padlock inside a circular arrow (orientation lock)
+                R.set(3, 3, 21, 21); cv.drawArc(R, 300, 290, false, P);
+                PATH.moveTo(17.2f, 3.6f); PATH.lineTo(19.6f, 5.8f); PATH.lineTo(16.6f, 6.8f); cv.drawPath(PATH, P); PATH.reset();
+                R.set(9.2f, 11.2f, 14.8f, 16.2f); cv.drawRoundRect(R, 1, 1, P);
+                R.set(10.2f, 8.2f, 13.8f, 13.2f); cv.drawArc(R, 180, 180, false, P);
+                break;
             case "sun":
                 cv.drawCircle(12, 12, 4.5f, P);
                 for (int i = 0; i < 8; i++) { double a = i * Math.PI / 4; cv.drawLine((float) (12 + Math.cos(a) * 7.5), (float) (12 + Math.sin(a) * 7.5), (float) (12 + Math.cos(a) * 10), (float) (12 + Math.sin(a) * 10), P); }

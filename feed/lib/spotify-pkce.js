@@ -41,7 +41,9 @@ export async function sp(token, p, opts = {}) {
   const r = await fetch(API + p, { ...opts, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, signal: AbortSignal.timeout(8000) });
   if (r.status === 204) return null;
   if (!r.ok) { const t = await r.text(); throw Object.assign(new Error(`spotify ${r.status}`), { status: r.status, body: t.slice(0, 200) }); }
-  const t = await r.text(); return t ? JSON.parse(t) : null;
+  // Player endpoints (play, pause, next…) may answer 200 with a plain-text id rather than JSON: that's success.
+  const t = await r.text(); if (!t) return null;
+  try { return JSON.parse(t); } catch { return { text: t }; }
 }
 // Everything the music page shows: now playing, queue, playlists, recently played (real covers only).
 export async function snapshot(token) {

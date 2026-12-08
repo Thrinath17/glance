@@ -40,8 +40,10 @@ public class Bedroom implements SensorEventListener {
     public void setRed(boolean r) { red = r; }
     public void setWake(String hhmm) { try { String[] x = hhmm.split(":"); wakeMin = Integer.parseInt(x[0]) * 60 + Integer.parseInt(x[1]); } catch (Exception ignored) {} }
     /** A touch at night lights the screen for 15 s. */
-    public void wake() { lastWake = System.currentTimeMillis(); wokeUntil = lastWake + 15_000; if (dark) { dark = false; l.onDark(false); } update(); }
-    public boolean isDark() { return dark; }
+    private boolean sleeping;   // "screen off" from Control Center: backlight off until the next touch
+    public void sleepNow() { sleeping = true; wokeUntil = 0; shown = 0; apply(0f); raw(0); }
+    public void wake() { sleeping = false; lastWake = System.currentTimeMillis(); wokeUntil = lastWake + 15_000; if (dark) { dark = false; l.onDark(false); } update(); }
+    public boolean isDark() { return dark || sleeping; }
     public float lux() { return lux; }
 
     @Override public void onSensorChanged(SensorEvent e) { hasLux = true; lux = lux * .7f + e.values[0] * .3f; }
@@ -49,6 +51,7 @@ public class Bedroom implements SensorEventListener {
 
     /** Call about once a second. */
     public void update() {
+        if (sleeping) { apply(0f); return; }
         long now = System.currentTimeMillis();
         java.util.Calendar c = java.util.Calendar.getInstance();
         int m = c.get(java.util.Calendar.HOUR_OF_DAY) * 60 + c.get(java.util.Calendar.MINUTE);

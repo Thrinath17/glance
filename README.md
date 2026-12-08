@@ -14,7 +14,7 @@ clock at night.
 | | |
 |---|---|
 | ![Control Center](docs/screenshots/control-center.png) | ![Reminders](docs/screenshots/reminders.png) |
-| **Control Center:** pull down from the top-right corner. Brightness glows yellow, volume blue. | **Reminders:** your Apple Reminders, two-way. Tap to complete, add, press and hold to delete. |
+| **Control Center:** pull down from the top-right corner. Frosted glass tiles like macOS/iPadOS: Wi-Fi, Now Playing, auto brightness, slideshow, rotation lock, screen off, night clock hours, Display and Sound. | **Reminders:** your Apple Reminders, two-way. Tap to complete, add, press and hold to delete. |
 | ![steady.](docs/screenshots/steady.png) | ![Calendar](docs/screenshots/calendar.png) |
 | **steady.:** today's workout, streak and week from the steady. app. | **Calendar:** today as a timeline, plus tomorrow. |
 | ![TV remote](docs/screenshots/tv-remote.png) | ![Night clock](docs/screenshots/night-clock.png) |
@@ -40,8 +40,8 @@ clock at night.
 
 Plus:
 - **Swipe navigation** with page dots, rubber-band ends, catch-in-flight. Tested with 49 gestures in all four orientations.
-- **Control Center:** brightness and volume sliders, auto brightness, clock-at-night and photo-slideshow toggles.
-- **Daily rhythm:** favourites slideshow after 5 minutes idle (6 AM – 11 PM), night clock (11 PM – 6 AM), backlight kept dim.
+- **Control Center:** Wi-Fi status, Now Playing (Spotify), auto brightness, photo slideshow, rotation lock, screen off, the night clock with adjustable hours, and Display / Sound sliders whose icons glow yellow and blue while you drag.
+- **Daily rhythm:** favourites slideshow after 5 minutes idle, night clock 11 PM – 6 AM (hours set in Control Center). Photos are always shown whole, never cropped: any shape fits, with a soft blur of the photo filling the edges.
 - **Works offline:** the frame keeps the last data and all favourite photos on its own storage.
 - **Spoken gym nudge** when it's time to leave, and a knock (two taps on the frame) wakes it.
 

@@ -3,36 +3,51 @@ package dev.glance.ui;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.*;
-import android.graphics.drawable.GradientDrawable;
 import android.view.*;
 import android.widget.*;
+import org.json.JSONObject;
 
 /**
- * iPad-style Control Center: pull down from the top-right corner. Tiles float over a dimmed screen:
- * Night mode (tap), Brightness and Volume (iOS-style fill sliders), and the night-mode schedule.
- * The panel follows the finger; release snaps open or closed. Tap outside or swipe up to close.
+ * Control Center in the style of Apple's (macOS Tahoe / iPadOS 26): frosted glass pills with a bright
+ * rim, round icon buttons, a Now Playing tile and wide Display / Sound sliders. Pull down from the
+ * top-right corner; the panel follows the finger. Tap outside or swipe up to close.
+ *
+ *   [ Wi-Fi           ] [ Now Playing  ]
+ *   [ Auto brightness ] [              ]
+ *   [ Photo slideshow ] ( rot ) ( off  )
+ *   [ Clock at night        11 PM – 6 AM ]
+ *   [ Display  ☼ ──────────────────── ☀ ]
+ *   [ Sound    ◁ ──────────────────── ◁)) ]
  */
 public class ControlCenter extends FrameLayout {
     public interface Host {
-        boolean nightOn(); void setNight(boolean on);
-        boolean nightAuto(); void setNightAuto(boolean on);
-        int nightStart(); void setNightStart(int minutes); int nightEnd();
         float brightness(); void setBrightness(float v, boolean done); boolean autoBrightness(); void setAutoBrightness(boolean on);
         float volume(); void setVolume(float v, boolean done);
         boolean slideshow(); void setSlideshow(boolean on);
-        boolean clockMode(); void setClockMode(boolean on); int clockStart(); int clockEnd();
+        boolean clockMode(); void setClockMode(boolean on); int clockStart(); int clockEnd(); void setClockStart(int m); void setClockEnd(int m);
+        boolean rotationLocked(); void setRotationLocked(boolean on);
+        void screenOff();
+        String wifiName();
+        void music(String cmd); void openMusic();
+        void loadArt(String url, ImageView into);
         void controlCenterShown(boolean shown);
     }
-    static final int TILE = 0xD92C2C2E, TILE_ON = 0xF2F2F2F7, DIM = 0xFF8E8E93;
+    static final int BLUE = 0xFF0A84FF, SUB = 0xD9FFFFFF;
+    static final int P = 20, G = 12, ROW = 104, LEFT = 280, ROUND = 104, RIGHT = ROUND * 2 + G, FULL = LEFT + G + RIGHT, SLIDER = 96;
+
     private final Host host;
     private final View scrim;
     private final FrameLayout panel;
-    private final Tile auto, clock, slides;
-    private final TextView autoSub, clockSub, slidesSub;
-    private final VSlider bright, vol;
-    private float panelH = 560, openFrac;   // 0 closed … 1 open
+    private final Pill wifi, auto, slides, clock;
+    private final Round rotation, off;
+    private final TextView npTitle, npSub, fromT, toT;
+    private final IconView npPlay;
+    private final Cards.Rounded npArt;
+    private final HSlider bright, vol;
+    private String artUrl = "";
+    private float panelH, openFrac;
     private ValueAnimator anim;
-    private boolean open;
+    private boolean open, dragging;
     private VelocityTracker vt;
     private float downY, startFrac;
 
@@ -41,61 +56,93 @@ public class ControlCenter extends FrameLayout {
         host = h;
         scrim = new View(c); scrim.setBackgroundColor(0x99000000); addView(scrim, new LayoutParams(-1, -1));
         panel = new FrameLayout(c);
-        addView(panel, new LayoutParams(440, -2, Gravity.TOP | Gravity.RIGHT));
-        // iPad proportions: square-ish tiles on the left, two narrow tall sliders on the right.
-        int p = 20, colW = 284, sw = 84, gap = 16, full = colW + gap + sw + gap + sw;
+        addView(panel, new LayoutParams(FULL + 2 * P, -2, Gravity.TOP | Gravity.RIGHT));
+        int y = P;
 
-        clock = new Tile(c); clock.setPadding(18, 18, 18, 18);
-        IconView ci = new IconView(c, "clock", 24); clock.addView(ci, at(44, 44, 0, 4));
-        TextView ct = UI.text(c, 18, Theme.semibold(), Theme.TEXT); ct.setText("Clock at night"); clock.addView(ct, at(-2, -2, 56, 4));
-        clockSub = UI.text(c, 14, Theme.medium(), DIM); clock.addView(clockSub, at(-2, -2, 56, 30));
-        clock.icon = ci; clock.labels = new TextView[]{ct, clockSub};
-        panel.addView(clock, at(colW, 96, p, p));
-        Motion.pressable(clock, () -> { host.setClockMode(!host.clockMode()); refresh(); });
+        wifi = new Pill(c, "wifi", "Wi-Fi"); panel.addView(wifi, at(LEFT, ROW, P, y));
+        Glass np = new Glass(c, 34); panel.addView(np, at(RIGHT, ROW * 2 + G, P + LEFT + G, y));
+        npArt = new Cards.Rounded(c, 12); np.addView(npArt, at(72, 72, 18, 18));
+        npTitle = UI.text(c, 18, Theme.semibold(), Theme.TEXT); np.addView(npTitle, at(RIGHT - 36, -2, 18, 104));
+        npSub = UI.text(c, 14, Theme.medium(), SUB); np.addView(npSub, at(RIGHT - 36, -2, 18, 130));
+        IconView prev = new IconView(c, "prev", 26); np.addView(prev, at(56, 56, 14, 150));
+        npPlay = new IconView(c, "play", 30); np.addView(npPlay, at(60, 60, (RIGHT - 60) / 2, 148));
+        IconView next = new IconView(c, "next", 26); np.addView(next, at(56, 56, RIGHT - 70, 150));
+        Motion.pressable(prev, () -> host.music("previous"));
+        Motion.pressable(next, () -> host.music("next"));
+        Motion.pressable(npPlay, () -> { boolean p = "pause".equals(npPlay.icon()); npPlay.setIcon(p ? "play" : "pause"); host.music(p ? "pause" : "play"); });
+        Motion.pressable(npArt, () -> { close(); host.openMusic(); });
+        y += ROW + G;
 
-        auto = new Tile(c); auto.setPadding(18, 18, 18, 18);
-        IconView ai = new IconView(c, "sun", 24); auto.addView(ai, at(44, 44, 0, 4));
-        TextView at1 = UI.text(c, 18, Theme.semibold(), Theme.TEXT); at1.setText("Auto brightness"); auto.addView(at1, at(-2, -2, 56, 4));
-        autoSub = UI.text(c, 14, Theme.medium(), DIM); auto.addView(autoSub, at(-2, -2, 56, 30));
-        auto.icon = ai; auto.labels = new TextView[]{at1, autoSub};
-        panel.addView(auto, at(colW, 96, p, p + 96 + gap));
+        auto = new Pill(c, "sun", "Auto brightness"); panel.addView(auto, at(LEFT, ROW, P, y));
         Motion.pressable(auto, () -> { host.setAutoBrightness(!host.autoBrightness()); refresh(); });
+        y += ROW + G;
 
-        int sh = 96 + gap + 96;
-        bright = new VSlider(c, "sun", (v, done) -> { host.setBrightness(v, done); if (done) refresh(); });
-        panel.addView(bright, at(sw, sh, p + colW + gap, p));
-        vol = new VSlider(c, "volup", host::setVolume);
-        panel.addView(vol, at(sw, sh, p + colW + gap + sw + gap, p));
-        int y = p + sh + gap;
-        slides = new Tile(c); slides.setPadding(18, 18, 18, 18);
-        IconView pi = new IconView(c, "photo", 24); slides.addView(pi, at(44, 44, 0, 4));
-        TextView pt = UI.text(c, 18, Theme.semibold(), Theme.TEXT); pt.setText("Photo slideshow"); slides.addView(pt, at(-2, -2, 56, 4));
-        slidesSub = UI.text(c, 14, Theme.medium(), DIM); slides.addView(slidesSub, at(-2, -2, 56, 30));
-        slides.icon = pi; slides.labels = new TextView[]{pt, slidesSub};
-        panel.addView(slides, at(full, 96, p, y));
+        slides = new Pill(c, "photo", "Photo slideshow"); panel.addView(slides, at(LEFT, ROW, P, y));
         Motion.pressable(slides, () -> { host.setSlideshow(!host.slideshow()); refresh(); });
-        y += 96 + p;
-        ((LayoutParams) panel.getLayoutParams()).width = full + 2 * p;
+        rotation = new Round(c, "rotlock"); panel.addView(rotation, at(ROUND, ROUND, P + LEFT + G, y));
+        Motion.pressable(rotation, () -> { host.setRotationLocked(!host.rotationLocked()); refresh(); });
+        off = new Round(c, "moon"); panel.addView(off, at(ROUND, ROUND, P + LEFT + G + ROUND + G, y));
+        Motion.pressable(off, () -> { close(); postDelayed(host::screenOff, Theme.T_BASE); });
+        y += ROW + G;
+
+        clock = new Pill(c, "clock", "Clock at night"); panel.addView(clock, at(FULL, ROW, P, y));
+        Motion.pressable(clock, () -> { host.setClockMode(!host.clockMode()); refresh(); });
+        // Hours: [−] 11:00 PM [+]  to  [−] 6:00 AM [+]   (30-minute steps)
+        LinearLayout hours = UI.row(c); hours.setGravity(Gravity.CENTER_VERTICAL);
+        fromT = time(c); toT = time(c);
+        hours.addView(step(c, "minus", () -> host.setClockStart(wrap(host.clockStart() - 30))), UI.lp(40, 40));
+        hours.addView(fromT, UI.lp(92, -2));
+        hours.addView(step(c, "plus", () -> host.setClockStart(wrap(host.clockStart() + 30))), UI.lp(40, 40));
+        TextView to = UI.text(c, 14, Theme.medium(), SUB); to.setText("to"); to.setGravity(Gravity.CENTER); hours.addView(to, UI.lp(30, -2));
+        hours.addView(step(c, "minus", () -> host.setClockEnd(wrap(host.clockEnd() - 30))), UI.lp(40, 40));
+        hours.addView(toT, UI.lp(92, -2));
+        hours.addView(step(c, "plus", () -> host.setClockEnd(wrap(host.clockEnd() + 30))), UI.lp(40, 40));
+        clock.addView(hours, at(-2, 44, FULL - 18 - 374, (ROW - 44) / 2));
+        y += ROW + G;
+
+        bright = new HSlider(c, "Display", "sunsmall", "sun", 0xFFFFD60A, (v, done) -> { host.setBrightness(v, done); if (done) refresh(); });
+        panel.addView(bright, at(FULL, SLIDER, P, y));
+        y += SLIDER + G;
+        vol = new HSlider(c, "Sound", "voldown", "volup", BLUE, host::setVolume);
+        panel.addView(vol, at(FULL, SLIDER, P, y));
+        y += SLIDER + P;
         panelH = y;
 
         setVisibility(GONE);
         scrim.setOnClickListener(v -> close());
     }
+    private static int wrap(int m) { return (m % 1440 + 1440) % 1440; }
+    private TextView time(Context c) { TextView t = UI.text(c, 16, Theme.semibold(), Theme.TEXT); t.setGravity(Gravity.CENTER); return t; }
+    private View step(Context c, String icon, Runnable r) {
+        IconView v = new IconView(c, icon, 18).circle(0x33FFFFFF);
+        Motion.pressable(v, () -> { r.run(); refresh(); });
+        return v;
+    }
     private static LayoutParams at(int w, int h, int x, int y) { LayoutParams lp = new LayoutParams(w, h); lp.leftMargin = x; lp.topMargin = y; return lp; }
 
     public boolean isOpen() { return getVisibility() == VISIBLE; }
-    /** Night mode filter for the whole Control Center layer. */
     public void setLayerPaint(Paint p) { panel.setLayerType(LAYER_TYPE_HARDWARE, p); }
 
     static String hm(int m) { int h = m / 60 % 24, mm = m % 60; return (h % 12 == 0 ? 12 : h % 12) + ":" + String.format(java.util.Locale.US, "%02d", mm) + (h < 12 ? " AM" : " PM"); }
     public void refresh() {
-        bright.invalidate(); vol.invalidate();
-        boolean ss = host.slideshow(); slides.setOn(ss);
-        slidesSub.setText((ss ? "On · " : "Off · ") + "favourites after 5 min idle, " + hm(host.clockEnd()).replace(":00", "") + " – " + hm(host.clockStart()).replace(":00", ""));
-        boolean cm = host.clockMode(); clock.setOn(cm);
-        clockSub.setText((cm ? "On · " : "Off · ") + hm(host.clockStart()).replace(":00", "") + " – " + hm(host.clockEnd()).replace(":00", ""));
-        boolean ab = host.autoBrightness(); auto.setOn(ab); autoSub.setText(ab ? "On · follows the time of day" : "Off · your level");
+        String ssid = host.wifiName();
+        wifi.set(ssid != null, ssid != null ? ssid : "Not connected");
+        boolean ab = host.autoBrightness(); auto.set(ab, ab ? "On · follows the time of day" : "Off · your level");
+        boolean ss = host.slideshow(); slides.set(ss, ss ? "On · after 5 min idle" : "Off");
+        boolean cm = host.clockMode(); clock.set(cm, cm ? "On" : "Off");
+        fromT.setText(hm(host.clockStart())); toT.setText(hm(host.clockEnd()));
+        rotation.set(host.rotationLocked());
         bright.set(host.brightness()); vol.set(host.volume());
+    }
+    /** Now Playing from the feed's music block. */
+    public void setMusic(JSONObject m) {
+        boolean connected = m != null && m.optBoolean("connected");
+        boolean playing = connected && m.optString("track", "").length() > 0 && !m.isNull("track");
+        npTitle.setText(playing ? m.optString("track") : "Not Playing");
+        npSub.setText(playing ? m.optString("artist") : connected ? "Spotify" : "Spotify not connected");
+        npPlay.setIcon(playing && m.optBoolean("isPlaying") ? "pause" : "play");
+        String u = playing ? m.optString("art", "") : "";
+        if (!u.equals(artUrl)) { artUrl = u; npArt.setImageBitmap(null); if (!u.isEmpty() && !"null".equals(u)) host.loadArt(u, npArt); }
     }
 
     // ------------------------------------------------------------------ motion
@@ -104,7 +151,6 @@ public class ControlCenter extends FrameLayout {
         panel.setTranslationY(-(panelH + 40) * (1 - openFrac));
         scrim.setAlpha(openFrac);
     }
-    private boolean dragging;
     private void animateTo(final float to) {
         if (anim != null) anim.cancel();
         anim = ValueAnimator.ofFloat(openFrac, to);
@@ -128,7 +174,7 @@ public class ControlCenter extends FrameLayout {
     public void dragFromEdge(MotionEvent e) {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN: if (anim != null) anim.cancel(); dragging = true; show(); downY = e.getRawY(); startFrac = openFrac; vt = VelocityTracker.obtain(); vt.addMovement(e); break;
-            case MotionEvent.ACTION_MOVE: vt.addMovement(e); setFrac(startFrac + (e.getRawY() - downY) / panelH); break;
+            case MotionEvent.ACTION_MOVE: if (vt != null) vt.addMovement(e); setFrac(startFrac + (e.getRawY() - downY) / panelH); break;
             case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL:
                 dragging = false; float v = 0;
                 if (vt != null) { vt.addMovement(e); vt.computeCurrentVelocity(1000); v = vt.getYVelocity(); vt.recycle(); vt = null; }
@@ -136,7 +182,7 @@ public class ControlCenter extends FrameLayout {
                 break;
         }
     }
-    // swipe up anywhere while open closes it
+    // swipe up anywhere while open closes it (except on a slider, which drags sideways)
     @Override public boolean onInterceptTouchEvent(MotionEvent e) {
         if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { downY = e.getRawY(); startFrac = openFrac; }
         if (e.getActionMasked() == MotionEvent.ACTION_MOVE && downY - e.getRawY() > 24 && !insideSlider(e)) { dragging = true; vt = VelocityTracker.obtain(); return true; }
@@ -155,78 +201,93 @@ public class ControlCenter extends FrameLayout {
         return true;
     }
 
-    // ------------------------------------------------------------------ parts
-    static class Tile extends FrameLayout {
-        IconView icon; TextView[] labels = new TextView[0]; Switch toggle; boolean on;
-        final GradientDrawable bg = new GradientDrawable();
-        Tile(Context c) { super(c); bg.setCornerRadius(26); bg.setColor(TILE); setBackground(bg); }
-        void setOn(boolean o) {
-            on = o;
-            boolean dark = o && !Theme.red;   // at night an "on" tile stays dim (no bright slab in a dark bedroom)
-            bg.setColor(!o ? TILE : Theme.red ? 0xFF3A3A3C : TILE_ON);
-            if (icon != null) icon.color(dark ? 0xFF1C1C1E : Theme.TEXT);
-            for (int i = 0; i < labels.length; i++) labels[i].setTextColor(dark ? (i == 0 ? 0xFF1C1C1E : 0xFF48484A) : (i == 0 ? Theme.TEXT : DIM));
-        }
-    }
-    /** iOS switch. */
-    static class Switch extends View {
-        boolean checked; float k; final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG); final RectF r = new RectF();
-        Switch(Context c) { super(c); }
-        void setChecked(boolean c) {
-            if (c == checked && getTag() != null) return; checked = c; setTag(1);
-            ValueAnimator a = ValueAnimator.ofFloat(k, c ? 1 : 0); a.setDuration(Theme.T_FAST); a.addUpdateListener(v -> { k = (float) v.getAnimatedValue(); invalidate(); }); a.start();
+    // ------------------------------------------------------------------ glass parts
+    /** Frosted glass: translucent grey fill, a soft top sheen and a bright rim (Liquid Glass look, no runtime blur). */
+    static class Glass extends FrameLayout {
+        final float radius; final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), rim = new Paint(Paint.ANTI_ALIAS_FLAG); final RectF r = new RectF();
+        boolean pill;
+        Glass(Context c, float radius) { super(c); this.radius = radius; setWillNotDraw(false); rim.setStyle(Paint.Style.STROKE); rim.setStrokeWidth(1.5f); }
+        @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+            super.onSizeChanged(w, h, ow, oh);
+            fill.setShader(new LinearGradient(0, 0, 0, h, 0xA64A4A4E, 0xA6303033, Shader.TileMode.CLAMP));
+            rim.setShader(new LinearGradient(0, 0, 0, h, 0x80FFFFFF, 0x26FFFFFF, Shader.TileMode.CLAMP));
         }
         @Override protected void onDraw(Canvas c) {
-            float w = getWidth(), h = getHeight();
-            r.set(0, 0, w, h); p.setColor(Theme.mix(0x52787880, 0xFF30D158, k)); c.drawRoundRect(r, h / 2, h / 2, p);
-            p.setColor(0xFFFFFFFF); c.drawCircle(h / 2 + (w - h) * k, h / 2, h / 2 - 3, p);
+            float rad = pill ? getHeight() / 2f : radius;
+            r.set(.75f, .75f, getWidth() - .75f, getHeight() - .75f);
+            c.drawRoundRect(r, rad, rad, fill); c.drawRoundRect(r, rad, rad, rim);
         }
     }
-    /** iOS Control Center slider: a tall rounded bar that fills from the bottom; drag anywhere (relative). */
-    static class VSlider extends View {
+    /** Pill with a round icon on the left (white with a blue glyph when on), title and status. */
+    static class Pill extends Glass {
+        final View circle; final IconView icon; final TextView title, sub;
+        Pill(Context c, String iconName, String name) {
+            super(c, 0); pill = true;
+            circle = new View(c);
+            icon = new IconView(c, iconName, 26);
+            addView(circle, at(64, 64, 20, 20)); addView(icon, at(64, 64, 20, 20));
+            title = UI.text(c, 18, Theme.semibold(), Theme.TEXT); title.setText(name); addView(title, at(-2, -2, 98, 28));
+            sub = UI.text(c, 14, Theme.medium(), SUB); addView(sub, at(-2, -2, 98, 54));
+        }
+        void set(boolean on, String status) {
+            android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+            g.setShape(android.graphics.drawable.GradientDrawable.OVAL); g.setColor(on ? 0xFFFFFFFF : 0x33FFFFFF);
+            circle.setBackground(g); icon.color(on ? BLUE : Theme.TEXT); sub.setText(status);
+        }
+    }
+    /** Round icon button. */
+    static class Round extends Glass {
+        final IconView icon; boolean on;
+        Round(Context c, String iconName) { super(c, 0); pill = true; icon = new IconView(c, iconName, 34); addView(icon, new LayoutParams(-1, -1)); }
+        void set(boolean o) { on = o; icon.color(o ? BLUE : Theme.TEXT); setBackgroundDrawable(null); invalidate(); }
+        @Override protected void onDraw(Canvas c) {
+            if (!on) { super.onDraw(c); return; }
+            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG); p.setColor(0xFFFFFFFF);
+            c.drawCircle(getWidth() / 2f, getHeight() / 2f, Math.min(getWidth(), getHeight()) / 2f - .75f, p);
+        }
+    }
+    /** Wide Apple slider: title, then a fully rounded track with a small icon at each end. Tap or drag anywhere on
+     *  the track; the end icons glow in the slider's colour while it moves (yellow for Display, blue for Sound). */
+    static class HSlider extends Glass {
         interface Cb { void change(float v, boolean done); }
-        final String icon; final Cb cb; final int tint; float v = .5f, startV, startY, glow; boolean active;
-        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), edge = new Paint(Paint.ANTI_ALIAS_FLAG), halo = new Paint(Paint.ANTI_ALIAS_FLAG);
-        final RectF r = new RectF(); final Path clip = new Path();
-        android.animation.ValueAnimator glowAnim;
-        /** tint: the icon's colour while it's being moved — yellow for brightness, blue for volume, like iOS. */
-        VSlider(Context c, String icon, Cb cb) {
-            super(c); this.icon = icon; this.cb = cb;
-            tint = "sun".equals(icon) ? 0xFFFFD60A : 0xFF0A84FF;
-            edge.setStyle(Paint.Style.STROKE); edge.setStrokeWidth(2.5f); edge.setColor(0x47FFFFFF);
+        final Cb cb; final int tint; final String lo, hi; final TextView label;
+        float v = .5f, glow; boolean active;
+        final Paint track = new Paint(Paint.ANTI_ALIAS_FLAG), halo = new Paint(Paint.ANTI_ALIAS_FLAG); final RectF tr = new RectF();
+        ValueAnimator glowAnim;
+        HSlider(Context c, String name, String lo, String hi, int tint, Cb cb) {
+            super(c, 0); pill = true; this.cb = cb; this.tint = tint; this.lo = lo; this.hi = hi;
+            label = UI.text(c, 18, Theme.semibold(), Theme.TEXT); label.setText(name); addView(label, at(-2, -2, 30, 14));
         }
         void set(float x) { if (!active) { v = x; invalidate(); } }
+        private float trackL() { return 64; }
+        private float trackR() { return getWidth() - 64; }
         private void glowTo(float to) {
             if (glowAnim != null) glowAnim.cancel();
-            glowAnim = android.animation.ValueAnimator.ofFloat(glow, to); glowAnim.setDuration(to > glow ? Theme.T_FAST : Theme.T_BASE * 2);
+            glowAnim = ValueAnimator.ofFloat(glow, to); glowAnim.setDuration(to > glow ? Theme.T_FAST : Theme.T_BASE * 2);
             glowAnim.addUpdateListener(a -> { glow = (float) a.getAnimatedValue(); invalidate(); }); glowAnim.start();
         }
         @Override public boolean onTouchEvent(MotionEvent e) {
+            float x = Math.max(0, Math.min(1, (e.getX() - trackL()) / (trackR() - trackL())));
             switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN: active = true; startV = v; startY = e.getY(); getParent().requestDisallowInterceptTouchEvent(true);
-                    animate().scaleX(1.06f).scaleY(1.03f).setDuration(Theme.T_FAST).start(); glowTo(1f); return true;
-                case MotionEvent.ACTION_MOVE: v = Math.max(0, Math.min(1, startV + (startY - e.getY()) / getHeight())); cb.change(v, false); invalidate(); return true;
-                case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL: active = false; cb.change(v, true);
-                    animate().scaleX(1f).scaleY(1f).setDuration(Theme.T_FAST).start(); glowTo(0f); return true;
+                case MotionEvent.ACTION_DOWN: active = true; getParent().requestDisallowInterceptTouchEvent(true); v = x; cb.change(v, false); glowTo(1f); invalidate(); return true;
+                case MotionEvent.ACTION_MOVE: v = x; cb.change(v, false); invalidate(); return true;
+                case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL: active = false; cb.change(v, true); glowTo(0f); return true;
             }
             return true;
         }
         @Override protected void onDraw(Canvas c) {
-            float w = getWidth(), h = getHeight(), rad = 24;
-            r.set(1.25f, 1.25f, w - 1.25f, h - 1.25f);
-            p.setShader(null); p.setColor(TILE); c.drawRoundRect(r, rad, rad, p);
-            c.save(); clip.reset(); clip.addRoundRect(r, rad, rad, Path.Direction.CW); c.clipRect(0, h * (1 - v), w, h);
-            p.setColor(Theme.red ? 0xFF343436 : 0xFFF2F2F7); c.drawRoundRect(r, rad, rad, p); c.restore();
-            c.drawRoundRect(r, rad, rad, edge);                            // the crisp iOS outline
-            float s = 28, cx = w / 2, cy = h - s / 2 - 22;
-            boolean onFill = v * h > 64;
-            int base = onFill && !Theme.red ? 0xFF3A3A3C : Theme.TEXT;
-            if (glow > 0.01f && !Theme.red) {                              // soft coloured glow behind the icon while moving
-                halo.setShader(new RadialGradient(cx, cy, s * 1.5f, Theme.alpha(tint, .55f * glow), Theme.alpha(tint, 0f), Shader.TileMode.CLAMP));
-                c.drawCircle(cx, cy, s * 1.5f, halo);
-            }
-            int col = Theme.red ? Theme.TEXT : Theme.mix(base, tint, glow);
-            Icons.draw(c, icon, cx - s / 2, cy - s / 2, s, col);
+            super.onDraw(c);
+            float h = getHeight(), cy = h * .66f, th = active ? 12 : 9, l = trackL(), r = trackR();
+            tr.set(l, cy - th / 2, r, cy + th / 2);
+            track.setColor(0x40FFFFFF); c.drawRoundRect(tr, th / 2, th / 2, track);
+            tr.set(l, cy - th / 2, l + Math.max(th, (r - l) * v), cy + th / 2);
+            track.setColor(0xFFFFFFFF); c.drawRoundRect(tr, th / 2, th / 2, track);
+            drawEnd(c, lo, 30, cy, 20);
+            drawEnd(c, hi, getWidth() - 30, cy, 26);
+        }
+        private void drawEnd(Canvas c, String icon, float cx, float cy, float s) {
+            if (glow > 0.01f) { halo.setShader(new RadialGradient(cx, cy, s * 1.4f, Theme.alpha(tint, .5f * glow), Theme.alpha(tint, 0f), Shader.TileMode.CLAMP)); c.drawCircle(cx, cy, s * 1.4f, halo); }
+            Icons.draw(c, icon, cx - s / 2, cy - s / 2, s, Theme.mix(Theme.TEXT, tint, glow));
         }
     }
 }
