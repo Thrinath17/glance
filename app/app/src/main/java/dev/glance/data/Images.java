@@ -16,12 +16,12 @@ public class Images {
         @Override protected int sizeOf(String k, Bitmap b) { return b.getByteCount(); }
     };
     private final Handler io, ui = new Handler(Looper.getMainLooper());
-    private final File dir;
+    private final File dir, newsDir;
     private final Prefs prefs;
 
     public Images(File cacheDir, Prefs prefs) {
         this.prefs = prefs;
-        dir = new File(cacheDir, "img"); dir.mkdirs();
+        dir = new File(cacheDir, "img"); dir.mkdirs(); newsDir = new File(cacheDir, "news-img"); newsDir.mkdirs();
         HandlerThread t = new HandlerThread("img", android.os.Process.THREAD_PRIORITY_BACKGROUND); t.start(); io = new Handler(t.getLooper());
     }
 
@@ -31,6 +31,14 @@ public class Images {
         if (pre == null) { HandlerThread t = new HandlerThread("prefetch", android.os.Process.THREAD_PRIORITY_LOWEST); t.start(); pre = new Handler(t.getLooper()); }
         pre.removeCallbacksAndMessages(null);
         pre.post(() -> { for (String u : urls) { try { fetch(u); } catch (Exception e) { return; } } });   // stop at the first failure (hub away); retried on the next feed
+    }
+    /** Download soon-to-be-shown news pictures (kept apart from the favourites; two days, then deleted). */
+    public void warm(final java.util.List<String> urls) {
+        io.post(() -> {
+            File[] old = newsDir.listFiles(); long now = System.currentTimeMillis();
+            for (int i = 0; old != null && i < old.length; i++) if (now - old[i].lastModified() > 48 * 3600_000L) old[i].delete();
+            for (String u : urls) { try { if (u != null && u.startsWith("/glanceNews/")) fetch(u); } catch (Exception ignored) {} }
+        });
     }
     public void load(final String url, final int maxW, final int maxH, final Cb cb) {
         if (url == null || url.isEmpty()) { cb.done(null); return; }
@@ -54,16 +62,18 @@ public class Images {
     }
 
     private File fetch(String url) throws IOException {
-        String abs = url.startsWith("/") ? prefs.hubUrl() + url : url;   // relative = served by the Mac (photos)
+        boolean news = url.startsWith("/glanceNews/");                    // signed picture addresses from the cloud
+        String abs = news ? prefs.feedUrl() + url : url.startsWith("/") ? prefs.hubUrl() + url : url;   // relative = served by the Mac (photos)
         // Hosts this Android can't validate (e.g. Spotify's CDN) go through the cloud's art proxy.
         if (abs.startsWith("https://") && !abs.contains("googleapis.com") && !abs.startsWith(prefs.feedUrl()))
             abs = prefs.feedUrl() + "/glanceArt?u=" + java.net.URLEncoder.encode(url, "UTF-8") + "&key=" + java.net.URLEncoder.encode(prefs.key(), "UTF-8");
-        File f = new File(dir, Integer.toHexString(abs.hashCode()) + ".img");
+        File f = new File(news ? newsDir : dir, Integer.toHexString(abs.hashCode()) + ".img");
         if (f.exists() && f.length() > 0) return f;
         HttpURLConnection c = (HttpURLConnection) new URL(abs).openConnection();
         c.setConnectTimeout(8000); c.setReadTimeout(20000);
         InputStream in = c.getInputStream();
-        File tmp = new File(dir, f.getName() + ".tmp");
+        f.getParentFile().mkdirs();   // the folder may have been cleared while the app runs
+        File tmp = new File(f.getParentFile(), f.getName() + ".tmp");
         OutputStream o = new FileOutputStream(tmp); byte[] buf = new byte[16384]; int n;
         while ((n = in.read(buf)) > 0) o.write(buf, 0, n);
         o.close(); in.close(); c.disconnect();

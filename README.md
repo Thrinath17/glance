@@ -31,6 +31,7 @@ clock at night.
 | Page | What you see | Where it comes from |
 |---|---|---|
 | **Home** | Big clock, live Earth lit by the real sun, frosted widgets: weather (hourly, UV, sunrise/sunset), next event, reminders, today's workout or Now Playing | cloud + Mac |
+| **News** | *The Daily Glance*: five tabs (Local, Tech, Global politics, Sports, Entertainment), up to five stories each; turns every 3 minutes until paused; tap a story to read the full article. Sports and Entertainment follow chosen topics (`feed/lib/news.js`). Controls sit in the bottom corners, in thumb reach | cloud (public RSS feeds) |
 | **Spotify** | Now Playing with real artwork and controls; Playlists, Liked Songs, Albums, Podcasts, Recently played | cloud |
 | **steady.** | Today's session, streak, week, adherence, recent sessions | cloud (optional) |
 | **Photos** | Your iCloud Photos *Favorites* in a grid and full-screen viewer | Mac (stored on the frame) |
@@ -39,9 +40,9 @@ clock at night.
 | **TV** | Samsung Tizen and Fire TV remote | frame (local network) |
 
 Plus:
-- **Swipe navigation** with page dots, rubber-band ends, catch-in-flight. Tested with 49 gestures in all four orientations.
+- **Swipe navigation** with page dots, rubber-band ends, catch-in-flight. Tested with 55 gestures in all four orientations.
 - **Control Center:** Wi-Fi status, Now Playing (Spotify), auto brightness, photo slideshow, rotation lock, screen off, the night clock with adjustable hours, and Display / Sound sliders whose icons glow yellow and blue while you drag.
-- **Daily rhythm:** favourites slideshow after 5 minutes idle, night clock 11 PM – 6 AM (hours set in Control Center). Photos are always shown whole, never cropped: any shape fits, with a soft blur of the photo filling the edges.
+- **Daily rhythm:** the morning paper 7 – 9 AM, favourites slideshow after 5 minutes idle, night clock 11 PM – 6 AM (hours set in Control Center). Photos are always shown whole, never cropped: any shape fits, with a soft blur of the photo filling the edges.
 - **Works offline:** the frame keeps the last data and all favourite photos on its own storage.
 - **Spoken gym nudge** when it's time to leave, and a knock (two taps on the frame) wakes it.
 
@@ -67,6 +68,8 @@ Plus:
   only native views held 60 fps on the Mali-400 GPU (`docs/ENGINE-TEST.md`).
 - **The cloud feed** does everything that doesn't need an Apple device. The frame can't reach most modern
   APIs itself (Android 4.4's TLS), and tokens should never live on the frame.
+- **News** is ranked by how many outlets carry a story, how high they place it and how fresh it is. Only stories whose
+  article can be read in full are kept; the text travels with the headline because Android 4.4's browser can't open today's sites.
 - **The Mac hub** reads Apple data that only an Apple device can see. While the Mac sleeps, the frame shows the
   last copy, and changes made on the frame wait (or go via iPhone Shortcuts).
 - The frame merges both: cloud data always, Apple data from whichever is newest (Mac or iPhone).
@@ -77,6 +80,7 @@ Plus:
 |---|---|
 | Everything | An Android 4.4+ frame or tablet with adb over Wi-Fi; a Mac on the same network to build and install |
 | Cloud feed | A Firebase project on the Blaze plan (normal use stays inside the free tier) |
+| News | Nothing; public RSS feeds. Local news is Dallas–Fort Worth by default: set `GLANCE_LOCAL_FEEDS` in `feed/.env` for your city |
 | Weather, UV, sun times | Nothing; Open-Meteo, no key |
 | Reminders, Calendar, Photos | A Mac signed in to your Apple ID with iCloud Reminders/Calendar/Photos; awake for live updates |
 | Spotify | A Spotify developer app (free); **Premium** to control playback; Spotify open on your phone |

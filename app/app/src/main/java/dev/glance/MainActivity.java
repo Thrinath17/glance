@@ -14,16 +14,16 @@ import org.json.*;
 import java.util.*;
 
 /**
- * Glance: the frame's home screen. A pager of full-screen pages (Home, Spotify, steady., Reminders,
- * Calendar, Map, TV) navigated by swiping, with small page icons at the bottom. Idle → back to Home,
- * then the photo slideshow. From 9 PM everything renders red (night mode).
+ * Glance: the frame's home screen. A pager of full-screen pages (Home, News, Spotify, steady., Photos,
+ * Reminders, Calendar, TV) navigated by swiping, with small page icons at the bottom. Idle → back to Home,
+ * then the photo slideshow. From 7 to 9 AM the News page takes Home's place as the resting page.
  */
 public class MainActivity extends Activity implements FeedClient.Listener, Cards.Actions, Page.Actions, Bedroom.Listener {
-    static final int HOME = 0, MUSIC = 1, STEADY = 2, PHOTOS = 3, REMINDERS = 4, CALENDAR = 5, TV = 6;
-    static final String[] ICONS = {"home", "music", "dumbbell", "photo", "list", "calendar", "tv"};
+    static final int HOME = 0, NEWS = 1, MUSIC = 2, STEADY = 3, PHOTOS = 4, REMINDERS = 5, CALENDAR = 6, TV = 7;
+    static final String[] ICONS = {"home", "news", "music", "dumbbell", "photo", "list", "calendar", "tv"};
 
     private Prefs prefs; private FeedClient feedClient; private Images images;
-    private AmbientView ambient; private HomeView home; private PhotoView photos; private Pager pager; private PageDots dots;
+    private AmbientView ambient; private HomeView home; private PhotoView photos; private Pager pager; private PageDots dots; private NewsPage news;
     private final List<Page> pages = new ArrayList<>();
     private Bedroom bedroom; private Voice voice; private SamsungTv samsung; private FireTv fire;
     private Handler bg; private final Handler ui = new Handler();
@@ -54,7 +54,9 @@ public class MainActivity extends Activity implements FeedClient.Listener, Cards
         pager = new Pager(this);
         home = new HomeView(this, this, images);
         pager.addPage(home, false);
+        news = new NewsPage(this, this, images);
         Page[] ps = {
+            news,
             new SpotifyPage(this, this, images), new SteadyPage(this, this), new PhotosPage(this, this, images), new RemindersPage(this, this),
             new CalendarPage(this, this),
             new TvPage(this, new TvPage.Remote() {
@@ -63,7 +65,7 @@ public class MainActivity extends Activity implements FeedClient.Listener, Cards
             }),
         };
         for (Page p : ps) { pages.add(p); pager.addPage(p); }
-        pager.keepColours(ps[0]);   // Spotify keeps true colours at night so album art stays clear
+        pager.keepColours(ps[1]);   // Spotify keeps true colours at night so album art stays clear
         root.addView(pager, new FrameLayout.LayoutParams(-1, -1));
         dots = new PageDots(this, ICONS);
         FrameLayout.LayoutParams dl = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL); dl.bottomMargin = 18;
@@ -98,6 +100,7 @@ public class MainActivity extends Activity implements FeedClient.Listener, Cards
         new Knock(this, () -> ui.post(this::onKnock));
         feedClient = new FeedClient(prefs, this);
         feedClient.setSaveFile(new java.io.File(getFilesDir(), "feed.json"));
+        news.setNews(feedClient.savedNews());
         immersive();
         debug(getIntent());
     }
@@ -146,6 +149,8 @@ public class MainActivity extends Activity implements FeedClient.Listener, Cards
         if (ck != null) { forcedClock = "on".equals(ck) ? Boolean.TRUE : "off".equals(ck) ? Boolean.FALSE : null; clockPeekUntil = 0; updateClockFace(); }
         if ("open".equals(i.getStringExtra("cc"))) ui.postDelayed(() -> { lastTouch = System.currentTimeMillis(); cc.openNow(); }, 300);
         if ("close".equals(i.getStringExtra("cc"))) ui.postDelayed(() -> cc.close(), 300);
+        String nw = i.getStringExtra("news");    // test hook: on|off|auto → as if it were (not) the morning news time
+        if (nw != null) { forcedNews = "on".equals(nw) ? Boolean.TRUE : "off".equals(nw) ? Boolean.FALSE : null; newsOpened = ""; lastTouch = System.currentTimeMillis() - 60_000; }
         String eh = i.getStringExtra("earthHours");
         if (eh != null) ambient.preview(Double.parseDouble(eh));
     }
@@ -153,7 +158,7 @@ public class MainActivity extends Activity implements FeedClient.Listener, Cards
     @Override protected void onResume() { super.onResume(); feedClient.start(); ui.removeCallbacks(tick); ui.post(tick); immersive(); }
     @Override protected void onPause() { super.onPause(); ui.removeCallbacks(tick); }
     @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f) immersive(); }
-    @Override public void onBackPressed() { if (cc.isOpen()) cc.close(); else if (photosOn) setPhotos(false); else pager.go(HOME, true); }
+    @Override public void onBackPressed() { if (cc.isOpen()) cc.close(); else if (photosOn) setPhotos(false); else if (pager.page() == NEWS && news.reading()) news.closeArticle(true); else pager.go(HOME, true); }
     private void immersive() {
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
@@ -185,7 +190,7 @@ public class MainActivity extends Activity implements FeedClient.Listener, Cards
         int minute = c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE);
         if (minute != lastMinute) {
             boolean first = lastMinute < 0; lastMinute = minute;
-            home.tick(!first); photos.tick();
+            home.tick(!first); photos.tick(); news.tick();
             if (!first) home.rebind();
             if (feed == null || isStale()) setPhase(localPhase(minute));
             updateNightMode(minute);
@@ -194,14 +199,32 @@ public class MainActivity extends Activity implements FeedClient.Listener, Cards
         }
         bedroom.update();
         long idle = System.currentTimeMillis() - lastTouch;
-        if (!photosOn && pager.page() != HOME && idle > 90_000) pager.go(HOME, true);
+        morningNews(minute, idle);
+        int rest = newsTime(minute) ? NEWS : HOME;   // where the frame settles when nobody touches it
+        long patience = pager.page() == NEWS && news.reading() ? 10 * 60_000 : 90_000;   // a long article needs no touches for a while
+        if (!photosOn && idle > patience) { if (pager.page() != rest) pager.go(rest, true); else if (rest == NEWS) news.closeArticle(true); }
         if (cc.isOpen() && idle > 20_000) cc.close();
         updateClockFace();                 // wander back home
         // 6 AM–11 PM (whenever the night clock isn't on): favourites slideshow after 5 minutes untouched.
-        if (!photosOn && slideshowWindow() && photos.hasPhotos() && !cc.isOpen() && idle > 5 * 60_000) setPhotos(true);
+        if (!photosOn && slideshowWindow() && rest == HOME && !(pager.page() == NEWS && news.reading()) && photos.hasPhotos() && !cc.isOpen() && idle > 5 * 60_000) setPhotos(true);
         if (photosOn && !slideshowWindow()) setPhotos(false);
         ui.postDelayed(this, 1000 - (System.currentTimeMillis() % 1000) + 5);
     } };
+
+    // ---- Morning news: 7–9 AM the News page opens by itself and stays up (favourites wait until 9).
+    private Boolean forcedNews = null; private String newsOpened = "";
+    private int newsStart() { return mins(prefs.get("newsStart", "07:00")); }
+    private int newsEnd() { return mins(prefs.get("newsEnd", "09:00")); }
+    private boolean newsHours(int m) { return forcedNews != null ? forcedNews : m >= newsStart() && m < newsEnd(); }
+    /** Only with today's news in hand; otherwise the frame behaves as at any other time. */
+    private boolean newsTime(int m) { return newsHours(m) && news.hasNews() && news.age() < 6 * 3600_000L && clockFace.getVisibility() != View.VISIBLE; }
+    private void morningNews(int m, long idle) {
+        if (newsHours(m) || (m >= newsStart() - 10 && m < newsStart())) news.refresh(15 * 60_000);   // ready before 7, then every 15 minutes
+        if (!newsTime(m)) return;
+        Calendar c = Calendar.getInstance(); String day = c.get(Calendar.YEAR) + "-" + c.get(Calendar.DAY_OF_YEAR);
+        if (day.equals(newsOpened) || idle < 20_000 || cc.isOpen()) return;                          // never pulls the page away from someone using it
+        newsOpened = day; setPhotos(false); news.startMorning(); pager.go(NEWS, true);
+    }
 
     private boolean isStale() { return feed == null || System.currentTimeMillis() - UI.parse(feed.optString("generatedAt")) > 10 * 60_000; }
     private String localPhase(int m) {
@@ -422,7 +445,7 @@ public class MainActivity extends Activity implements FeedClient.Listener, Cards
 
     // ------------------------------------------------------------------ actions
     @Override public void go(int page) { pager.go(page, true); }
-    @Override public void fetch(String path, FeedClient.Result r) { feedClient.get(path, r); }
+    @Override public void fetch(String path, FeedClient.Result r) { if ("/glanceNews".equals(path)) feedClient.news(r); else feedClient.get(path, r); }
     @Override public void command(JSONObject cmd) {
         if ("slideshow".equals(cmd.optString("type"))) { if (photos.hasPhotos()) setPhotos(true); return; } if (safe) { android.util.Log.i("Glance", "safe: " + cmd); return; } feedClient.command(cmd); }
     @Override public void openAgenda() { pager.go(CALENDAR, true); }

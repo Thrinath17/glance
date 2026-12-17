@@ -8,6 +8,7 @@ import { steadyPage } from '../feed/lib/steady.js';
 import { normalizeReminders } from '../feed/lib/todos.js';
 import { local } from '../feed/lib/time.js';
 import { addDays } from '../feed/lib/steady-rules.js';
+import { buildNews, fetchImage } from '../feed/lib/news.js';
 
 const at = (dayOffset, h, m = 0) => { const d = new Date(); d.setDate(d.getDate() + dayOffset); d.setHours(h, m, 0, 0); return d.toISOString(); };
 const ev = (id, title, d, h, m, mins, extra = {}) => ({ id, title, allDay: false, start: at(d, h, m), end: new Date(new Date(at(d, h, m)).getTime() + mins * 60e3).toISOString(), location: null, meetUrl: null, calendar: 'Home', color: '#0A84FF', ...extra });
@@ -26,7 +27,7 @@ function steadyData(today) {
     logs.push({ date: d, type: plan[(dow + 6) % 7].name, status: i === 4 ? 'partial' : 'complete', exercises: 6 }); }
   return { settings: { weekStart: 'Mon', plan }, logs, doneDates: logs.filter(l => l.status === 'complete').map(l => l.date) };
 }
-let wx = null;
+let wx = null, news = null;
 http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x');
   const json = v => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(v)); };
@@ -40,6 +41,11 @@ http.createServer(async (req, res) => {
     f.steady = steadyPage({ settings: st.settings, logs: st.logs, today });
     f.sources = { reminders: true, calendar: true, steady: true, spotify: true };
     return json(f);
+  }
+  if (u.pathname === '/glanceNews') { news ||= await buildNews({ key: 'demo' }); return json(news); }   // today's public headlines
+  if (u.pathname === '/glanceNews/image') {
+    try { const a = await fetchImage(u.searchParams.get('u'), u.searchParams.get('s'), 'demo'); res.writeHead(200, { 'content-type': a.type }); return res.end(a.body); }
+    catch (e) { res.writeHead(502); return res.end(); }
   }
   if (u.pathname.startsWith('/glanceSpotify/library')) return json({ items: [] });
   if (req.method === 'POST') return json({ ok: true });

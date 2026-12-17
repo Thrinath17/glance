@@ -119,6 +119,16 @@ public class FeedClient {
             final JSONObject f = j; ui.post(() -> r.done(f));
         });
     }
+    /** The morning news (its own thread: a new edition can take several seconds to put together). The last good
+     *  copy stays on the frame. Result (or null) on the main thread. */
+    public void news(final Result r) {
+        new Thread(() -> {
+            JSONObject j = null;
+            try { String s = http(prefs.feedUrl(), prefs.key(), "GET", "/glanceNews", null, 50_000); j = new JSONObject(s); if (j.optJSONArray("sections") == null) j = null; else save("news.json", s); } catch (Exception ignored) {}
+            final JSONObject f = j; ui.post(() -> r.done(f));
+        }, "news").start();
+    }
+    public JSONObject savedNews() { return load("news.json"); }
     /** Fire-and-forget. Reminder changes go to the Mac (queued if it's asleep); everything else to the cloud. */
     public void command(final JSONObject cmd) {
         io.post(() -> {
@@ -160,9 +170,10 @@ public class FeedClient {
     private JSONObject load(String name) { try { return dir != null && file(name).exists() ? new JSONObject(readFile(name)) : null; } catch (Exception e) { return null; } }
     private JSONArray loadArray(String name) { try { return dir != null && file(name).exists() ? new JSONArray(readFile(name)) : null; } catch (Exception e) { return null; } }
 
-    String http(String base, String key, String method, String path, String body) throws IOException {
+    String http(String base, String key, String method, String path, String body) throws IOException { return http(base, key, method, path, body, 12_000); }
+    private String http(String base, String key, String method, String path, String body, int readMs) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(base + path).openConnection();
-        c.setConnectTimeout(6000); c.setReadTimeout(12000);
+        c.setConnectTimeout(6000); c.setReadTimeout(readMs);
         c.setRequestMethod(method);
         c.setRequestProperty("x-glance-key", key);
         c.setRequestProperty("accept", "application/json");

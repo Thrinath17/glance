@@ -5,6 +5,7 @@
 //   glanceCommand  POST  Spotify controls, gym arrival (x-glance-key)
 //   glanceSpotify  GET   /library?kind=… and /tracks?uri=… (x-glance-key)
 //   glanceArt      GET   Spotify artwork proxy (Android 4.4 can't validate Spotify's CDN)
+//   glanceNews     GET   morning news: 5 sections × 5 stories with full text (x-glance-key); /image?u=…&s=… signed pictures
 //   glanceIngest   POST  iPhone Shortcuts → Reminders, gym arrival (x-glance-key)
 // Apple data (Reminders, iCloud Calendar, Photos) comes from the Mac hub when it's awake.
 import { onRequest } from 'firebase-functions/v2/https';
@@ -18,6 +19,7 @@ import { fetchWeather } from './lib/weather.js';
 import { steadyPage } from './lib/steady.js';
 import * as spotify from './lib/spotify-pkce.js';
 import { handleIngest, queueTodo, checkKey, HttpError, fetchArt } from './lib/handlers.js';
+import { buildNews, fetchImage } from './lib/news.js';
 import { local } from './lib/time.js';
 
 if (!getApps().length) initializeApp();
@@ -123,6 +125,30 @@ export const glanceArt = onRequest(OPTS, async (req, res) => {
     const a = await fetchArt(req.query.u);
     res.set('cache-control', 'public, max-age=604800').type(a.type).send(a.body);
   } catch (e) { res.status(e.status || 500).send(''); }
+});
+
+// Parsing some thirty web pages needs more memory than the small functions. A build takes a few seconds and is
+// kept for 10 minutes; a section whose sources all fail keeps its previous stories.
+let news = { at: 0, v: null, job: null };
+async function currentNews(key) {
+  if (news.v && Date.now() - news.at < 10 * 60e3) return news.v;
+  const t0 = Date.now(), skipped = [];
+  if (!news.job) news.job = buildNews({ key, onError: (u, m) => skipped.push(`${u.slice(0, 90)} ${m}`) }).then(v => {
+    logger.info(`news built in ${Date.now() - t0} ms, ${skipped.length} skipped`, { skipped });
+    v.sections.forEach((s, i) => { if (!s.stories.length) { logger.warn('news section empty', s.id); if (news.v) v.sections[i] = news.v.sections[i]; } });
+    news = { at: Date.now(), v, job: null }; return v;
+  }, e => { news.job = null; throw e; });
+  return news.job;
+}
+export const glanceNews = onRequest({ ...OPTS, memory: '1GiB', timeoutSeconds: 60 }, async (req, res) => {
+  if (req.path.endsWith('/image')) {
+    try {
+      const a = await fetchImage(req.query.u, req.query.s, GLANCE_KEY.value());
+      res.set('cache-control', 'public, max-age=604800').type(a.type).send(a.body);
+    } catch (e) { res.status(e.status || 502).send(''); }
+    return;
+  }
+  return send(res, async () => { checkKey(req, GLANCE_KEY.value()); return currentNews(GLANCE_KEY.value()); });
 });
 
 export const glanceIngest = onRequest(OPTS, (req, res) => send(res, async () => {

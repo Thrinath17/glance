@@ -37,6 +37,9 @@ public final class Icons {
                 PATH.moveTo(12, 20); PATH.cubicTo(4, 14.5f, 2.5f, 10.5f, 4.2f, 7.4f); PATH.cubicTo(6, 4.3f, 10, 4.3f, 12, 7.6f);
                 PATH.cubicTo(14, 4.3f, 18, 4.3f, 19.8f, 7.4f); PATH.cubicTo(21.5f, 10.5f, 20, 14.5f, 12, 20); PATH.close();
                 P.setStyle(Paint.Style.FILL); cv.drawPath(PATH, P); P.setStyle(Paint.Style.STROKE); break;
+            case "news":
+                R.set(3, 4.5f, 18, 19.5f); cv.drawRoundRect(R, 2, 2, P); PATH.moveTo(18, 9); PATH.lineTo(21, 9); PATH.lineTo(21, 17.5f); PATH.cubicTo(21, 20.2f, 18, 20.2f, 18, 17.5f); cv.drawPath(PATH, P);
+                cv.drawLine(6.2f, 8.5f, 14.8f, 8.5f, P); cv.drawLine(6.2f, 12.2f, 14.8f, 12.2f, P); cv.drawLine(6.2f, 15.8f, 11.5f, 15.8f, P); break;
             case "clock": cv.drawCircle(12, 12, 9, P); cv.drawLine(12, 12, 12, 7, P); cv.drawLine(12, 12, 15.5f, 14, P); break;
             case "plus": cv.drawLine(12, 5, 12, 19, P); cv.drawLine(5, 12, 19, 12, P); break;
             case "minus": cv.drawLine(5, 12, 19, 12, P); break;

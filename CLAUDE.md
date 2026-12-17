@@ -20,5 +20,6 @@ Bedroom smart display on a Dragon Touch photo frame (Android 4.4, API 19). Read 
 - Wi-Fi adb is ~150 KB/s: keep the APK small (it is ~80 KB).
 - Test with the dev feed; never write to real Reminders/Spotify/TVs in tests: automated taps run with `--es safe on`
   and must end with `--es safe off --es red auto --es orient land` then `--es orient sensor`.
-- Tests: `python3 scripts/swipetest.py <frame> land|port|rland|rport` (49 gestures), `scripts/tapperf.sh`, `scripts/transition.py`.
+- Tests: `python3 scripts/swipetest.py <frame> land|port|rland|rport` (55 gestures), `scripts/tapperf.sh`, `scripts/transition.py`.
+- News: try it without deploying via `node dev/demo.js`; `--es news on|off|auto` forces the 7–9 AM window (end tests with `auto`).
 - Layout code: pages implement `layout(w, h)` for both orientations; never assume 1280×800.

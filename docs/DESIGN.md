@@ -104,3 +104,15 @@ Music, TV, To-dos, Agenda. Full screen over `SCRIM`, close with the ✕ (top rig
 
 ## 10. Dock
 A pill bottom-centre (Home · Music · TV · Photos) that rises on any touch of the home screen and hides after 6 s.
+
+## 11. News (The Daily Glance)
+- A dark newspaper: `PAPER` #0F0E0C, warm ink #F2EDE3, one accent #E9B872 for sources and the timer line. Headlines and
+  article text in the built-in serif; everything else Inter. Hairline rules separate stories; no cards.
+- One lead (picture, 31 px headline, 2–4 lines) and four briefs (20 px headline up to 2 lines, summary 2–3 lines).
+- Held in two hands, so nothing to tap sits at the top: tabs run along the bottom, and the corners hold previous (left), pause
+  and next (right). In an article the corners are Back and Next story.
+- Sports and Entertainment label each story with its topic.
+- The line over the active tab fills over 3 minutes, then the next tab opens. Pause stops it until Resume or the next morning;
+  choosing a tab restarts the 3 minutes; reading an article holds it.
+- 7–9 AM News is the resting page: it opens by itself after 20 s without a touch, and other pages return to it after 90 s. The
+  slideshow waits until 9. An open article is left alone for 10 minutes. With no fresh news the frame behaves as usual.
